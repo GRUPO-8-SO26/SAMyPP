@@ -26,8 +26,9 @@ La Variable CLOCK solo puede ser alterada por las funciones:
 ## DE LOS ESTADOS DE PROCESOS
 Se definen los nombres de los estados de los procesos, cada uno sería el nombre del puntero de la lista que contendra cada uno de los procesos.
 Los mismos son:
+Proest : Estado del proceso
 - ***PROEST_nuevo***: Estado "nuevo", se toma por la carga de los procesos desde el csv de procesos de entrada. Solo se asignan procesos que cumplieron las validaciones.
-- ***PROEST_listo***: Estado "listo", son los procesos que llegaron al tiempo de de arribo, y tenian espacio para ser asignados a la memoria central
+- ***PROEST_listo***: Estado "listo", son los procesos que llegaron al tiempo de arribo, y tenian espacio para ser asignados a la memoria central
 - ***PROEST_lisus***: Estado "Listo y Suspendido", son los procesos que llegaron al tiempo de arribo, y NO tenian espacio en memoria central para ser asignados.
 - ***PROEST_raning***: Estado "En ejecucion", es el proceso que esta siendo ejecutado por el procesador. solo puede haber 1 proceso en esta lista en una misma unidad de tiempo.
 - ***PROEST_finished***: Estado "Terminado", no existe como tal en términos teoricos, pero lo creamos para listar los procesos ya finalizados que salieron de memoria, para facilitar debugueos y controles estadisticos.
