@@ -1,0 +1,1372 @@
+﻿
+==================== HOWTO.txt ====================
+
+Repositorio del proyecto:
+https://github.com/GRUPO-8-SO26/SAMyPP
+
+1) Descargar el programa completo en una carpeta.
+El contenido debe quedar de la siguiente manera
+
+	SAMyPP
+	├── data
+	│   ├── lotes_pruebas.txt
+	│   └── procesos.csv
+	├── docs
+	│   ├── definiciones_disenio.md
+	│   └── Estructuracion Carpetas
+	├── LICENSE
+	├── main.py
+	├── README.md
+	└── src
+	    ├── __init__.py
+	    ├── admision.py
+	    ├── carga.py
+	    ├── config.py
+	    ├── estadisticas.py
+	    ├── estado.py
+	    ├── intro_outro.py
+	    ├── Logo_UTN.py
+	    ├── memoria.py
+	    ├── planificador.py
+	    ├── reloj.py
+	    └── salida.py
+
+2) Cargar procesos en archivo "procesos.csv". Si no se modifica, tiene una configuracion inicial previamente cargada.
+En el archivo 'lotes_pruebas.txt' hay varios modelos de lotes de procesos, que se pueden copiar y pegar dentro de procesos.csv
+Desde el programa se puede consultar las características que debe cumplir el archivo de carga para ser tomado correctamente.
+
+3) Abrir la terminal en la carpeta raiz, y llamar a la ejecucion del modulo main.py con pyton 3.14 en adelante.
+
+4) Seguir las instrucciones del programa para la ejecucion del mismo. Al finalizar la simulacion y voler al menu principal.
+Sin cerrar el programa se puede volver a modificar el archivo "procesos.csv" para correr una nueva simulacion con el lote cargado.
+
+5) Para salir, se selecciona desde el menu la opcion correspondiente.
+
+
+==================== main.py ====================
+
+# ==============================================================================
+# MÓDULO: main.py
+# DESCRIPCIÓN:
+#   Punto de entrada del simulador. Orquesta la presentación inicial (logo UTN e
+#   intro), el menú principal (carga directa desde archivo CSV y consulta de
+#   condiciones de entrada) y el bucle de simulación paso a paso deteniéndose en
+#   cada arribo o finalización.
+#
+# VARIABLES GLOBALES TOCADAS:
+#   - PROEST_nuevo, PROEST_listo, PROEST_lisus, PROEST_raning
+#     (importadas de src.estado; solo lectura para condición de corte del bucle).
+#
+# VARIABLES LOCALES CREADAS:
+#   - En ejecutar_simulacion: evento_ya_mostrado, hubo_reingreso, hubo_arribo,
+#     termino_proceso.
+#   - En menu_principal: ruta_csv, opcion.
+#
+# OTROS BLOQUES O FUNCIONES USADAS (EXTERNAS / INTERNAS):
+#   - Importadas: reiniciar_estado() (src.estado), reset_clock() y clocking()
+#     (src.reloj), cargar_desde_csv() (src.carga), admitir_nuevos() y
+#     reingresar_suspendidos() (src.admision), planificar_srtf() y
+#     ejecutar_unidad_cpu() (src.planificador), limpiar_pantalla(),
+#     mostrar_estado_sistema(), pausar_simulacion() y
+#     mostrar_condiciones_sistema() (src.salida),
+#     mostrar_informe_estadistico() (src.estadisticas),
+#     logutn.logo_UTN_animado() (src.Logo_UTN),
+#     io.pantalla_inicio() e io.pantalla_final() (src.intro_outro).
+#   - Interna del bloque: ejecutar_simulacion() (invocada por menu_principal).
+# ==============================================================================
+
+from src.estado import (
+    PROEST_nuevo,
+    PROEST_listo,
+    PROEST_lisus,
+    PROEST_raning,
+    reiniciar_estado,
+)
+from src.reloj import reset_clock, clocking
+from src.carga import cargar_desde_csv
+from src.admision import admitir_nuevos, reingresar_suspendidos
+from src.planificador import planificar_srtf, ejecutar_unidad_cpu
+from src.salida import (
+    limpiar_pantalla,
+    mostrar_estado_sistema,
+    pausar_simulacion,
+    mostrar_condiciones_sistema,
+)
+from src.estadisticas import mostrar_informe_estadistico
+
+import src.Logo_UTN as logutn
+import src.intro_outro as io
+
+def ejecutar_simulacion():
+    """Bucle principal del simulador con pausas en cada arribo o finalización de proceso."""
+    reset_clock()
+    mostrar_estado_sistema("INICIO DE SIMULACIÓN (Memoria Inicializada)")
+    pausar_simulacion()
+    evento_ya_mostrado = False
+
+    while PROEST_nuevo or PROEST_listo or PROEST_lisus or PROEST_raning:
+        # 1. Intentar reingresar procesos suspendidos si hay memoria disponible
+        hubo_reingreso = reingresar_suspendidos()
+
+        # 2. Evaluar arribo de procesos nuevos en el CLOCK actual
+        hubo_arribo = admitir_nuevos()
+
+        # 3. Planificar CPU con SRTF (incluye desalojo si corresponde)
+        planificar_srtf()
+
+        # 4. Si llegó un nuevo proceso (o reingresó) y no se mostró ya al finalizar otro, pausar
+        if (hubo_arribo or hubo_reingreso) and not evento_ya_mostrado:
+            mostrar_estado_sistema("ARRIBO / ADMISIÓN DE PROCESO")
+            pausar_simulacion()
+
+        evento_ya_mostrado = False
+
+        # 5. Ejecutar 1 unidad de tiempo en CPU
+        termino_proceso = ejecutar_unidad_cpu()
+
+        # 6. Avanzar el reloj del sistema en 1 unidad
+        clocking(1)
+
+        # 7. Si terminó un proceso, actualizar el estado completo en el nuevo CLOCK
+        #    (reingresos, arribos y próximo proceso en CPU) antes de imprimir
+        if termino_proceso:
+            reingresar_suspendidos()
+            admitir_nuevos()
+            planificar_srtf()
+            mostrar_estado_sistema("FINALIZACIÓN DE PROCESO EN EJECUCIÓN")
+            pausar_simulacion()
+            evento_ya_mostrado = True
+
+    mostrar_informe_estadistico()
+
+
+def menu_principal():
+    """Menú de inicio para ejecutar la simulación o consultar las condiciones del CSV."""
+    ruta_csv = "data/procesos.csv"
+    logutn.logo_UTN_animado()
+    io.pantalla_inicio()
+
+    while True:
+        reiniciar_estado()
+        limpiar_pantalla()
+        print("\n")
+        print("======================================================")
+        print("   SIMULADOR DE GESTIÓN DE PROCESOS Y MEMORIA (MVT)   ")
+        print("        Planificación: SRTF  |  Memoria: Best-Fit     ")
+        print("======================================================")
+        print(f"1. Iniciar simulación desde archivo CSV ({ruta_csv})")
+        print("2. Ver condiciones del archivo CSV, columnas y sistema")
+        print("3. Salir")
+        opcion = input("\nSeleccione una opción: ").strip()
+
+        if opcion == "1":
+            if cargar_desde_csv(ruta_csv):
+                pausar_simulacion()
+                ejecutar_simulacion()
+            print("\n\nIMPORTANTE: Si vuelve al menú, se perderán los datos simulados.")
+            input("Presione ENTER para volver al menú...") #pausar_simulacion()
+
+        elif opcion == "2":
+            mostrar_condiciones_sistema()
+            input("\nPresione ENTER para volver al menú...") #pausar_simulacion()
+
+        elif opcion == "3":
+            print("Saliendo del simulador...")
+            io.pantalla_final()
+            break
+
+        else:
+            print("Opción inválida.")
+            input("\nPresione ENTER para volver al menú...") #pausar_simulacion()
+
+
+if __name__ == "__main__":
+    menu_principal()
+
+
+
+==================== README.md ====================
+
+# SAMyPP — Simulador de Asignación de Memoria y Planificación de Procesos
+
+**Trabajo Práctico Integrador — Sistemas Operativos (2026)**  
+**Universidad Tecnológica Nacional — Facultad Regional Resistencia (UTN FRRe)**  
+**Grupo N° 8**
+
+---
+
+## Integrantes del Grupo 8
+
+* Burgos Kaenel, Guido Martin
+* Dos Santo, Ayel Daniela
+* González, María Teresa
+* Marín Sosa, José Manuel
+* Pastori, Jose María
+* Retamozo Cabaña, Ivo Luciano Emanuel
+* Saleh, Maximo
+
+---
+
+## Descripción del Proyecto
+
+**SAMyPP** es un simulador de consola desarrollado en **Python bajo paradigma de programación estructurada** que modela de manera conjunta la administración de Memoria Central y la planificación de CPU de un Sistema Operativo:
+
+* **Gestión de Memoria:** Particiones Variables (**MVT**) sin compactación, con política de asignación **Best-Fit** (Mejor Ajuste).
+* **Planificación de CPU:** **SRTF** (*Shortest Remaining Time First*) apropiativo con desempate por menor tiempo de arribo (`proc_ta`).
+* **Parámetros y Restricciones del Sistema:**
+  * **Memoria Central Total:** `550K` (`100K` reservados para el Sistema Operativo `#` + `450K` disponibles para procesos de usuario `~`).
+  * **Carga Máxima:** Hasta `10` procesos válidos por lote desde archivo CSV.
+  * **Grado de Multiprogramación:** Máximo `5` procesos activos simultáneamente en el sistema (`En Ejecución + Listos + Listos/Suspendidos`).
+  * **Control Temporal:** Gobernado exclusivamente por la variable `CLOCK` a través de las funciones `reset_clock()` y `clocking(unidades)`.
+
+---
+
+## Arquitectura del Repositorio
+
+El código está organizado en bloques funcionales independientes dentro de `src/`, coordinados desde el punto de entrada `main.py`:
+
+```text
+SAMyPP/
+├── main.py                  # Punto de entrada, menú principal y bucle de simulación por eventos
+├── README.md                # Documentación general y guía de ejecución (How-To)
+├── LICENSE                  # Licencia del proyecto
+├── .gitignore               # Exclusión de borradores locales y artefactos de compilación
+├── data/
+│   └── procesos.csv         # Archivo de entrada con el lote de procesos a simular
+├── docs/
+│   └── definiciones_disenio.md # Decisiones de diseño, convenciones y criterios de desempate
+└── src/
+    ├── __init__.py          # Inicialización del paquete src
+    ├── config.py            # Constantes del sistema, símbolos visuales e índices de proceso
+    ├── reloj.py             # Encapsulamiento del reloj global (CLOCK, clocking, reset_clock)
+    ├── estado.py            # Memoria central, colas de estados (PROEST_*) y tabla estadística
+    ├── carga.py             # Lectura, validación y ordenamiento de procesos desde CSV
+    ├── memoria.py           # Algoritmo Best-Fit, liberación contigua y tabla de particiones MVT
+    ├── admision.py          # Admisión de nuevos arribos y reingreso desde Listo/Suspendido
+    ├── planificador.py      # Planificador a corto plazo SRTF con desalojo y ejecución por ciclo
+    ├── salida.py            # Renderizado por consola, mapa visual alineado y pausas por evento
+    └── estadisticas.py      # Cálculo de tiempos de retorno, espera y rendimiento del sistema
+
+==================== data\lotes_pruebas.txt ====================
+
+LISTADO DE LOTES DE PRUEBAS UTILIZADAS.
+
+LISTADO DE CREACION DEL PROGRAMA:
+proc_id,proc_ta,proc_ti,proc_tam
+P1,0,8,120
+P2,1,4,150
+P3,2,2,100
+P4,3,6,180
+P5,4,3,70
+P6,5,5,90
+P7,6,2,60
+
+LISTADO CON TODOS LOS ERRORES:
+proc_id,proc_ta,proc_ti,proc_tam
+P1,0,8,117
+P2,1,4,148
+P3,1,2,89
+P4,1,6,179
+P5,2,3,69
+P6,2,5,67
+P7,2,3,60
+P8,2,4,460
+P9,3,1,0
+P10,4,1,5
+P11,3,5,300
+P12,4,8,399
+
+LISTADO DE PRUEBAS CREADO POR CATEDRA
+
+LOTE 1
+proc_id,proc_ta,proc_ti,proc_tam
+P1,3,2,120
+P2,10,4,130
+P3,10,1,40
+P4,14,2,60
+P5,20,2,90
+
+LOTE 2
+proc_id,proc_ta,proc_ti,proc_tam
+P1,0,20,180
+P2,0,2,120
+P3,0,15,100
+P4,0,10,140
+P5,0,9,80
+
+LOTE 3
+proc_id,proc_ta,proc_ti,proc_tam
+P1,0,10,100
+P2,0,1,80
+P3,0,12,120
+P4,0,2,90
+P5,0,15,50
+P6,3,6,85
+P7,3,4,70
+P8,4,5,140
+
+LOTE 4
+proc_id,proc_ta,proc_ti,proc_tam
+P1,0,20,80
+P2,2,9,80
+P3,3,4,70
+P4,4,1,100
+P5,6,2,90
+P6,7,6,60
+P7,8,3,120
+P8,9,5,110
+P9,10,2,70
+P10,11,4,130
+
+LOTE 5
+proc_id,proc_ta,proc_ti,proc_tam
+P1,0,5,200
+P2,1,3,451
+P3,2,4,30
+
+>LOTE 6
+proc_id,proc_ta,proc_ti,proc_tam
+P1,0,5,50
+P2,0,4,60
+P3,1,3,70
+P4,1,6,80
+P5,2,2,90
+P6,2,7,100
+P7,3,4,110
+P8,3,5,120
+P9,4,3,130
+P10,4,6,140
+P11,5,2,150
+P12,5,4,160
+
+
+
+==================== data\procesos.csv ====================
+
+proc_id,proc_ta,proc_ti,proc_tam
+Spotify,0,8,117
+Gdrive,1,4,148
+Steam,1,2,89
+Discord,1,6,179
+Epic,2,3,69
+Whatsapp,2,5,67
+Trello,2,3,60
+Ransomware,2,4,460
+Pegasus,3,1,0
+virus,4,1,5
+Geogebra,3,5,300
+Chrome,4,8,399
+
+==================== docs\definiciones_disenio.md ====================
+
+## PROGRAMACION:
+-Estructurada.
+-Funciones en Bloques Independientes.
+
+## DE LOS PROCESOS DE ENTRADA
+Se definen en un archivo .csv de entrada, con los siguientes campos:
+- ***proc_id***: identificador unico del proceso, falta definir formato (numerico consecutivo, combinacion de letras/numeros, etc)
+- ***proc_ta***: Tiempo de Arribo del Proceso. Unidades ENTERAS. representa la "unidad de tiempo" en la que el proceso debe intentar pasar de nuevo a listo.
+- ***proc_ti***: Tiempo de Irrupcion del Proceso. Unidades ENTERAS. Representa el tiempo en unidades de tiempo que el proceso necesita para ejecutarse.
+- ***proc_tam***: Tamaño del Proceso. Unidades ENTERAS. Representa la cantidad de palabras de memoria que el proceso necesita para alojarse en la Memoria Central. Expresado en "miles de palabras", de modo que un proceso de 15000 palabras se ingresa como "15".
+
+## DEL ARCHIVO DE ENTRADA
+Los procesos del archivo de entrada deben pasar por un proceso de validacion, antes de ser asignados a la cola de nuevos.
+Validar:
+- Campos de entrada cumplan las restricciones de tipo de datos.
+- *proc_tam* no puede ser mayor al espacio asignado para el usuario en Memoria Central.
+- Cantidad maxima de 10 procesos "validos". Descartar los invalidos y mostrar en pantalla los rechazados y su motivo.
+
+## DE LA DEFINICION DEL TIEMPO
+El tiempo en el simulador es gobernado por una variable llamada "CLOCK"
+Como definicion general, ninguna funcion o accion debe modificar directamente esta variable.
+La Variable CLOCK solo puede ser alterada por las funciones:
+- ***clocking(unidades)***: funcion para avanza el "clock" una cantidad de "unidades" de tiempo.
+- ***reset_clock()***: funcion que pone el clock en cero.
+
+## DE LOS ESTADOS DE PROCESOS
+Se definen los nombres de los estados de los procesos, cada uno sería el nombre del puntero de la lista que contendra cada uno de los procesos.
+Los mismos son:
+- ***PROEST_nuevo***: Estado "nuevo", se toma por la carga de los procesos desde el csv de procesos de entrada. Solo se asignan procesos que cumplieron las validaciones.
+- ***PROEST_listo***: Estado "listo", son los procesos que llegaron al tiempo de de arribo, y tenian espacio para ser asignados a la memoria central
+- ***PROEST_lisus***: Estado "Listo y Suspendido", son los procesos que llegaron al tiempo de arribo, y NO tenian espacio en memoria central para ser asignados.
+- ***PROEST_raning***: Estado "En ejecucion", es el proceso que esta siendo ejecutado por el procesador. solo puede haber 1 proceso en esta lista en una misma unidad de tiempo.
+- ***PROEST_finished***: Estado "Terminado", no existe como tal en términos teoricos, pero lo creamos para listar los procesos ya finalizados que salieron de memoria, para facilitar debugueos y controles estadisticos.
+
+
+==================== src\admision.py ====================
+
+# ==============================================================================
+# MÓDULO: src/admision.py
+# DESCRIPCIÓN:
+#   Controla la transición de procesos hacia memoria principal (PROEST_listo) o
+#   suspensión (PROEST_lisus), tanto para nuevos arribos desde PROEST_nuevo como
+#   para el reingreso de procesos suspendidos al liberarse memoria.
+#
+# VARIABLES GLOBALES TOCADAS:
+#   - PROEST_nuevo, PROEST_listo, PROEST_lisus (importadas de src.estado;
+#     modificadas mediante .append() y .pop()).
+#   - MAX_PROCESOS_ACTIVOS, IDX_ID, IDX_TA, IDX_TAM, IDX_DIR (importadas de
+#     src.config; solo lectura).
+#
+# VARIABLES LOCALES CREADAS:
+#   - En reingresar_suspendidos: hubo_cambio, i, proc, dir_asignada.
+#   - En admitir_nuevos: hubo_arribo, clock_actual, i, proc, dir_asignada.
+#
+# OTROS BLOQUES O FUNCIONES USADAS (EXTERNAS / INTERNAS):
+#   - Importadas: contar_procesos_activos() (src.estado), asignar_bestfit()
+#     (src.memoria), obtener_clock() (src.reloj).
+# ==============================================================================
+
+from src.config import MAX_PROCESOS_ACTIVOS, IDX_ID, IDX_TA, IDX_TAM, IDX_DIR
+from src.estado import PROEST_nuevo, PROEST_listo, PROEST_lisus, contar_procesos_activos
+from src.memoria import asignar_bestfit
+from src.reloj import obtener_clock
+
+
+def reingresar_suspendidos():
+    """Intenta cargar en memoria procesos de PROEST_lisus mediante Best-Fit.
+    Nota: estos procesos ya están contabilizados dentro del límite de 5 activos.
+    """
+    hubo_cambio = False
+    i = 0
+    while i < len(PROEST_lisus):
+        proc = PROEST_lisus[i]
+        dir_asignada = asignar_bestfit(proc[IDX_TAM], proc[IDX_ID])
+        if dir_asignada != -1:
+            proc[IDX_DIR] = dir_asignada
+            PROEST_listo.append(proc)
+            PROEST_lisus.pop(i)
+            print(
+                f"[EVENTO] Proceso '{proc[IDX_ID]}' reingresó de Listo/Susp a Listo (Dir: {dir_asignada})."
+            )
+            hubo_cambio = True
+        else:
+            i += 1
+    return hubo_cambio
+
+
+def admitir_nuevos():
+    """Evalúa los procesos en PROEST_nuevo cuyo tiempo de arribo <= CLOCK actual."""
+    hubo_arribo = False
+    clock_actual = obtener_clock()
+    i = 0
+
+    while i < len(PROEST_nuevo):
+        proc = PROEST_nuevo[i]
+        if proc[IDX_TA] <= clock_actual:
+            if contar_procesos_activos() >= MAX_PROCESOS_ACTIVOS:
+                # Se alcanzó el grado máximo de multiprogramación (5 procesos activos)
+                i += 1
+                continue
+
+            dir_asignada = asignar_bestfit(proc[IDX_TAM], proc[IDX_ID])
+            if dir_asignada != -1:
+                proc[IDX_DIR] = dir_asignada
+                PROEST_listo.append(proc)
+                PROEST_nuevo.pop(i)
+                print(
+                    f"[EVENTO] Arribó proceso '{proc[IDX_ID]}' -> Admitido en Memoria (Dir: {dir_asignada}) -> LISTO."
+                )
+            else:
+                PROEST_lisus.append(proc)
+                PROEST_nuevo.pop(i)
+                print(
+                    f"[EVENTO] Arribó proceso '{proc[IDX_ID]}' ({proc[IDX_TAM]}K) -> Sin hueco contiguo -> LISTO Y SUSPENDIDO."
+                )
+            hubo_arribo = True
+        else:
+            i += 1
+
+    return hubo_arribo
+
+==================== src\carga.py ====================
+
+# ==============================================================================
+# MÓDULO: src/carga.py
+# DESCRIPCIÓN:
+#   Gestiona la lectura y validación de procesos desde un archivo CSV,
+#   verificando tipos enteros, rangos de memoria, unicidad de ID y el tope
+#   máximo de 10 procesos válidos antes de encolarlos en PROEST_nuevo.
+#
+# VARIABLES GLOBALES TOCADAS:
+#   - PROEST_nuevo (importada de src.estado; se agregan procesos y se ordena).
+#   - TAM_USUARIO, MAX_PROCESOS_VALIDOS, IDX_TA (importadas de src.config;
+#     solo lectura).
+#
+# VARIABLES LOCALES CREADAS:
+#   - En _validar_y_agregar_proceso: raw_id, raw_ta, raw_ti, raw_tam,
+#     ids_registrados, proc_id, proc_ta, proc_ti, proc_tam, proceso.
+#   - En cargar_desde_csv: ruta_archivo, ids_registrados, archivo, lector,
+#     columnas_requeridas, fila, fila_limpia, e.
+#
+# OTROS BLOQUES O FUNCIONES USADAS (EXTERNAS / INTERNAS):
+#   - Importadas: csv.DictReader, os.path.exists.
+#   - Auxiliar interna del bloque: _validar_y_agregar_proceso().
+# ==============================================================================
+
+import csv
+import os
+from src.config import TAM_USUARIO, MAX_PROCESOS_VALIDOS, IDX_TA
+from src.estado import PROEST_nuevo
+
+
+def _validar_y_agregar_proceso(raw_id, raw_ta, raw_ti, raw_tam, ids_registrados):
+    """Valida los 4 campos de un proceso y, si cumple, lo agrega a PROEST_nuevo."""
+    proc_id = str(raw_id).strip()
+    if not proc_id:
+        print("Rechazado: el 'proc_id' no puede estar vacío.")
+        return False
+
+    if proc_id in ids_registrados:
+        print(f"Proceso '{proc_id}' rechazado: identificador duplicado.")
+        return False
+
+    try:
+        proc_ta = int(str(raw_ta).strip())
+        proc_ti = int(str(raw_ti).strip())
+        proc_tam = int(str(raw_tam).strip())
+    except ValueError:
+        print(f"Proceso '{proc_id}' rechazado: ta, ti y tam deben ser números enteros.")
+        return False
+
+    if proc_ta < 0:
+        print(f"Proceso '{proc_id}' rechazado: el tiempo de arribo ({proc_ta}) no puede ser negativo.")
+        return False
+
+    if proc_ti <= 0:
+        print(f"Proceso '{proc_id}' rechazado: el tiempo de irrupción ({proc_ti}) debe ser mayor a 0.")
+        return False
+
+    if proc_tam <= 0 or proc_tam > TAM_USUARIO:
+        print(
+            f"Proceso '{proc_id}' rechazado: tamaño ({proc_tam}K) fuera del rango permitido (1K a {TAM_USUARIO}K)."
+        )
+        return False
+
+    if len(PROEST_nuevo) >= MAX_PROCESOS_VALIDOS:
+        print(f"Proceso '{proc_id}' rechazado: se alcanzó el máximo de {MAX_PROCESOS_VALIDOS} procesos válidos.")
+        return False
+
+    # Estructura: [proc_id, proc_ta, proc_ti, proc_tam, tiempo_restante, dir_memoria, tiempo_fin]
+    proceso = [proc_id, proc_ta, proc_ti, proc_tam, proc_ti, -1, -1]
+    PROEST_nuevo.append(proceso)
+    ids_registrados.add(proc_id)
+    print(f"Proceso '{proc_id}' válido -> TA: {proc_ta} | TI: {proc_ti} | TAM: {proc_tam}K.")
+    return True
+
+
+def cargar_desde_csv(ruta_archivo):
+    """Lee y valida procesos desde un archivo CSV con columnas: proc_id, proc_ta, proc_ti, proc_tam."""
+    if not os.path.exists(ruta_archivo):
+        print(f"Error: No se encontró el archivo '{ruta_archivo}'.")
+        return False
+
+    ids_registrados = set()
+    try:
+        with open(ruta_archivo, mode="r", encoding="utf-8-sig") as archivo:
+            lector = csv.DictReader(archivo)
+            columnas_requeridas = {"proc_id", "proc_ta", "proc_ti", "proc_tam"}
+            if not lector.fieldnames or not columnas_requeridas.issubset(
+                {c.strip() for c in lector.fieldnames}
+            ):
+                print("Error: El CSV debe tener las columnas: proc_id, proc_ta, proc_ti, proc_tam")
+                return False
+
+            for fila in lector:
+                fila_limpia = {k.strip(): v for k, v in fila.items()}
+                _validar_y_agregar_proceso(
+                    fila_limpia["proc_id"],
+                    fila_limpia["proc_ta"],
+                    fila_limpia["proc_ti"],
+                    fila_limpia["proc_tam"],
+                    ids_registrados,
+                )
+
+        PROEST_nuevo.sort(key=lambda p: p[IDX_TA])
+        return len(PROEST_nuevo) > 0
+
+    except Exception as e:
+        print(f"Error al procesar el archivo CSV: {e}")
+        return False
+
+==================== src\config.py ====================
+
+# ==============================================================================
+# MÓDULO: src/config.py
+# DESCRIPCIÓN:
+#   Define las constantes globales de configuración del simulador (tamaños de
+#   memoria, símbolos visuales, límites de procesos e índices del registro PCB).
+#
+# VARIABLES GLOBALES TOCADAS / DEFINIDAS:
+#   - Define (solo lectura desde otros módulos):
+#     TAM_SO, TAM_USUARIO, TAM_TOTAL_MC, MEM_LIBRE, MEM_SO,
+#     MAX_PROCESOS_VALIDOS, MAX_PROCESOS_ACTIVOS,
+#     IDX_ID, IDX_TA, IDX_TI, IDX_TAM, IDX_RESTANTE, IDX_DIR, IDX_FIN.
+#
+# VARIABLES LOCALES CREADAS:
+#   - Ninguna (módulo puramente declarativo sin funciones).
+#
+# OTROS BLOQUES O FUNCIONES USADAS (EXTERNAS / INTERNAS):
+#   - Ninguna.
+# ==============================================================================
+
+# Constantes de Memoria Central (en miles de palabras - K)
+TAM_SO = 100
+TAM_USUARIO = 450
+TAM_TOTAL_MC = TAM_SO + TAM_USUARIO  # 550K
+
+# Símbolos de representación en Memoria Central
+MEM_LIBRE = "~"
+MEM_SO = "#"
+
+# Límites de procesos según consigna
+MAX_PROCESOS_VALIDOS = 10
+MAX_PROCESOS_ACTIVOS = 5  # Máximo en Ejecución + Listos + Listos/Suspendidos
+
+# Índices de la estructura de lista de un proceso:
+# [proc_id, proc_ta, proc_ti, proc_tam, tiempo_restante, dir_memoria, tiempo_fin]
+IDX_ID = 0
+IDX_TA = 1
+IDX_TI = 2
+IDX_TAM = 3
+IDX_RESTANTE = 4
+IDX_DIR = 5
+IDX_FIN = 6
+
+==================== src\estadisticas.py ====================
+
+# ==============================================================================
+# MÓDULO: src/estadisticas.py
+# DESCRIPCIÓN:
+#   Calcula y emite el informe estadístico final al concluir la simulación:
+#   tiempo de retorno y espera por proceso, promedios globales y rendimiento
+#   (throughput) del sistema.
+#
+# VARIABLES GLOBALES TOCADAS:
+#   - DATOS_ESTADISTICOS (importada de src.estado; solo lectura).
+#
+# VARIABLES LOCALES CREADAS:
+#   - En mostrar_informe_estadistico: suma_retorno, suma_espera, cantidad,
+#     reg, proc_id, proc_ta, proc_ti, retorno, espera, prom_retorno,
+#     prom_espera, tiempo_total, rendimiento.
+#
+# OTROS BLOQUES O FUNCIONES USADAS (EXTERNAS / INTERNAS):
+#   - Importada: obtener_clock() (src.reloj).
+# ==============================================================================
+
+from src.estado import DATOS_ESTADISTICOS
+from src.reloj import obtener_clock
+
+
+def mostrar_informe_estadistico():
+    """Calcula y muestra el informe estadístico al finalizar la simulación."""
+    print("\n" + "=" * 72)
+    print("               INFORME ESTADÍSTICO FINAL DE LA SIMULACIÓN")
+    print("=" * 72)
+
+    if not DATOS_ESTADISTICOS:
+        print("No se completaron procesos durante la simulación.")
+        return
+
+    print(f"{'PROCESO':<10} | {'ARRIBO (TA)':<12} | {'IRRUPCIÓN (TI)':<15} | {'RETORNO':<10} | {'ESPERA':<10}")
+    print("-" * 68)
+
+    suma_retorno = 0
+    suma_espera = 0
+    cantidad = len(DATOS_ESTADISTICOS)
+
+    for reg in DATOS_ESTADISTICOS:
+        proc_id, proc_ta, proc_ti, _, retorno, espera = reg
+        suma_retorno += retorno
+        suma_espera += espera
+        print(f"{proc_id:<10} | {proc_ta:<12} | {proc_ti:<15} | {retorno:<10} | {espera:<10}")
+
+    prom_retorno = suma_retorno / cantidad
+    prom_espera = suma_espera / cantidad
+    tiempo_total = obtener_clock()
+    rendimiento = cantidad / tiempo_total if tiempo_total > 0 else 0
+
+    print("-" * 68)
+    print(f"Tiempo Total de Simulación:           {tiempo_total} unidades de tiempo")
+    print(f"Tiempo de Retorno Promedio:           {prom_retorno:.2f} unidades")
+    print(f"Tiempo de Espera Promedio:            {prom_espera:.2f} unidades")
+    print(f"Rendimiento del Sistema (Throughput): {rendimiento:.4f} trabajos / unidad de tiempo")
+    print("=" * 72)
+
+==================== src\estado.py ====================
+
+# ==============================================================================
+# MÓDULO: src/estado.py
+# DESCRIPCIÓN:
+#   Mantiene las estructuras de datos compartidas en memoria (arreglo de
+#   Memoria Central, colas de estados de procesos y tabla de estadísticas) y
+#   provee funciones de inicialización y conteo del grado de multiprogramación.
+#
+# VARIABLES GLOBALES TOCADAS:
+#   - Definidas y mutadas en este módulo:
+#     memoria_central, PROEST_nuevo, PROEST_listo, PROEST_lisus,
+#     PROEST_raning, PROEST_finished, DATOS_ESTADISTICOS.
+#   - Importadas (solo lectura desde src.config):
+#     TAM_SO, TAM_USUARIO, MEM_SO, MEM_LIBRE.
+#
+# VARIABLES LOCALES CREADAS:
+#   - Ninguna (opera directamente sobre las listas compartidas).
+#
+# OTROS BLOQUES O FUNCIONES USADAS (EXTERNAS / INTERNAS):
+#   - Métodos nativos de listas: .clear(), len(), slicing [:].
+# ==============================================================================
+
+from src.config import TAM_SO, TAM_USUARIO, MEM_SO, MEM_LIBRE
+
+# Memoria Central inicializada: 100K para SO (#) y 450K libres (~)
+memoria_central = [MEM_SO] * TAM_SO + [MEM_LIBRE] * TAM_USUARIO
+
+# Listas de estados de procesos
+PROEST_nuevo = []
+PROEST_listo = []
+PROEST_lisus = []
+PROEST_raning = []
+PROEST_finished = []
+
+# Registro estadístico: [proc_id, proc_ta, proc_ti, proc_tam, retorno, espera]
+DATOS_ESTADISTICOS = []
+
+
+def reiniciar_estado():
+    """Restaura la memoria central y todas las listas de estado a su valor inicial."""
+    memoria_central[:] = [MEM_SO] * TAM_SO + [MEM_LIBRE] * TAM_USUARIO
+    PROEST_nuevo.clear()
+    PROEST_listo.clear()
+    PROEST_lisus.clear()
+    PROEST_raning.clear()
+    PROEST_finished.clear()
+    DATOS_ESTADISTICOS.clear()
+
+
+def contar_procesos_activos():
+    """Retorna la cantidad total de procesos en Ejecución, Listos y Listos/Suspendidos."""
+    return len(PROEST_raning) + len(PROEST_listo) + len(PROEST_lisus)
+
+==================== src\intro_outro.py ====================
+
+# ==============================================================================
+# MÓDULO: src/intro_outro.py
+# DESCRIPCIÓN:
+#   Genera pantallas de presentacion y salida del programa.
+#
+# VARIABLES GLOBALES TOCADAS:
+#   - Definidas y modificadas en este módulo:
+#     
+#   - Importadas:
+#     
+#
+# VARIABLES LOCALES CREADAS:
+#   - 
+#
+# OTROS BLOQUES O FUNCIONES USADAS (EXTERNAS / INTERNAS):
+#   - 
+# ==============================================================================
+
+## Limpia pantalla
+def limpiar_pantalla():
+    # Funciona en la mayoría de los casos sin importar el SO
+    import os
+    os.system("cls" if os.name == "nt" else "clear")
+
+
+## Pausa con msj
+def pausar():
+    input("\nPresione ENTER para continuar...")
+
+
+## Pantalla inicial del programa.
+def pantalla_inicio():
+    limpiar_pantalla()
+    print("  ██=============================================██  ")
+    print("  ||                                             ||  ")
+    print("  ||      UNIVERSIDAD TECNOLOGICA NACIONAL       ||  ")
+    print("  ||       FACULTAD REGIONAL RESISTENCIA         ||  ")
+    print("  ||                                             ||  ")
+    print("  ||                                             ||  ")
+    print("  ||                                             ||  ")
+    print("  ||             Sistemas Operativos             ||  ")
+    print("  ||      Trabajo Práctico Integrador 2026       ||  ")
+    print("  ||           Equipo 8 - Turno Tarde            ||  ")
+    print("  ||                                             ||  ")
+    print("  ██=============================================██  ")
+    pausar()
+
+## Pantalla final del programa.
+def pantalla_final():
+    limpiar_pantalla()
+    print("  ██==============================================██  ")
+    print("  ||░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░||  ")
+    print("  ||░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░||  ")
+    print("  ||░░░░░░░░░░░░░░░░▄░░░░░▄▄░░░░░▄░░░░░░░░░░░░░░░░||  ")
+    print("  ||░░░░░░░░░░░░░░░░▀█░░░░██░░░░█▀░░░░░░░░░░░░░░░░||  ")
+    print("  ||░░░░░░░░░░░░░░░░░▀█▄▄░██░▄▄█▀░░░░░░░░░░░░░░░░░||  ")
+    print("  ||░░░░░░░░░░░░░░░░░░░░█▄██▄█░░░░░░░░░░░░░░░░░░░░||  ")
+    print("  ||░░░░░░░░░░░░░░░░██████████████░░░░░░░░░░░░░░░░||  ")
+    print("  ||░░░░░░░░░░░░░░░░░░░░█▀██▀█░░░░░░░░░░░░░░░░░░░░||  ")
+    print("  ||░░░░░░░░░░░░░░░░░▄█▀▀░██░▀▀█▄░░░░░░░░░░░░░░░░░||  ")
+    print("  ||░░░░░░░░░░░░░░░░▄█░░░░██░░░░█▄░░░░░░░░░░░░░░░░||  ")
+    print("  ||░░░░░░░░░░░░░░░░▀░░░░░▀▀░░░░░▀░░░░░░░░░░░░░░░░||  ")
+    print("  ||░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░||  ")
+    print("  ||░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░||  ")
+    print("  ||░░░░░╔╗░╔╦════╦═╗░╔╗░░░░╔═══╦═══╦═══╦═══╗░░░░░||  ")
+    print("  ||░░░░░║║░║║╔╗╔╗║║╚╗║║░░░░║╔══╣╔═╗║╔═╗║╔══╝░░░░░||  ")
+    print("  ||░░░░░║║░║╠╝║║╚╣╔╗╚╝║░░░░║╚══╣╚═╝║╚═╝║╚══╗░░░░░||  ")
+    print("  ||░░░░░║║░║║░║║░║║╚╗║║╔══╗║╔══╣╔╗╔╣╔╗╔╣╔══╝░░░░░||  ")
+    print("  ||░░░░░║╚═╝║░║║░║║░║║║╚══╝║║░░║║║╚╣║║╚╣╚══╗░░░░░||  ")
+    print("  ||░░░░░╚═══╝░╚╝░╚╝░╚═╝░░░░╚╝░░╚╝╚═╩╝╚═╩═══╝░░░░░||  ")
+    print("  ||░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░||  ")
+    print("  ||░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░||  ")
+    print("  ██==============================================██  ")
+    #print("  ██==============================================██  ")
+    print("  ||                                              ||  ")
+    print("  ||      UNIVERSIDAD TECNOLOGICA NACIONAL        ||  ")
+    print("  ||       FACULTAD REGIONAL RESISTENCIA          ||  ")
+    print("  ||                                              ||  ")
+    print("  ||             Sistemas Operativos              ||  ")
+    print("  ||         Trabajo Práctico Integrador          ||  ")
+    print("  ||                                              ||  ")
+    print("  ||                    2026                      ||  ")
+    print("  ||                                              ||  ")
+    print("  ||         - Equipo 8 - Turno Tarde -           ||  ")
+    print("  ||     Integrantes:                             ||  ")
+    print("  ||     Burgos Kaenel, Guido Martin              ||  ")
+    print("  ||     Dos Santo, Ayel Daniela                  ||  ")
+    print("  ||     González, María Teresa                   ||  ")
+    print("  ||     Marín Sosa, José Manuel                  ||  ")
+    print("  ||     Pastori, Jose María                      ||  ")
+    print("  ||     Retamozo Cabaña, Ivo Luciano Emanuel     ||  ")
+    print("  ||     Saleh, Maximo                            ||  ")
+    print("  ||                                              ||  ")
+    print("  ██==============================================██  ")
+    input("\nPresione ENTER para finalizar.")
+
+# Ejecución local para testing
+if __name__ == "__main__":
+    pantalla_inicio()
+    pantalla_final()
+
+
+
+==================== src\Logo_UTN.py ====================
+
+import os
+import time
+
+
+## Limpiador de Pantalla
+def limpiar_pantalla():
+    # Funciona sin importar el SO (Windows, macOS o Linux)
+    os.system("cls" if os.name == "nt" else "clear")
+
+
+## Logos Estáticos
+def Logo_UTN_arania():
+    limpiar_pantalla()
+    print(r"  ██==============================================██  ")
+    print(r"  ||░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░||  ")
+    print(r"  ||░░░░░░░░░░░░░░░░▄░░░░░▄▄░░░░░▄░░░░░░░░░░░░░░░░||  ")
+    print(r"  ||░░░░░░░░░░░░░░░░▀█░░░░██░░░░█▀░░░░░░░░░░░░░░░░||  ")
+    print(r"  ||░░░░░░░░░░░░░░░░░▀█▄▄░██░▄▄█▀░░░░░░░░░░░░░░░░░||  ")
+    print(r"  ||░░░░░░░░░░░░░░░░░░░░█▄██▄█░░░░░░░░░░░░░░░░░░░░||  ")
+    print(r"  ||░░░░░░░░░░░░░░░░██████████████░░░░░░░░░░░░░░░░||  ")
+    print(r"  ||░░░░░░░░░░░░░░░░░░░░█▀██▀█░░░░░░░░░░░░░░░░░░░░||  ")
+    print(r"  ||░░░░░░░░░░░░░░░░░▄█▀▀░██░▀▀█▄░░░░░░░░░░░░░░░░░||  ")
+    print(r"  ||░░░░░░░░░░░░░░░░▄█░░░░██░░░░█▄░░░░░░░░░░░░░░░░||  ")
+    print(r"  ||░░░░░░░░░░░░░░░░▀░░░░░▀▀░░░░░▀░░░░░░░░░░░░░░░░||  ")
+    print(r"  ||░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░||  ")
+    print(r"  ██==============================================██  ")
+    print("\n          >> PRESIONA ENTER PARA INGRESAR <<          ")
+
+
+def Logo_UTN_nombre():
+    limpiar_pantalla()
+    print(r"  ██==============================================██  ")
+    print(r"  ||░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░||  ")
+    print(r"  ||░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░||  ")
+    print(r"  ||░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░||  ")
+    print(r"  ||░░░░░╔╗░╔╦════╦═╗░╔╗░░░░╔═══╦═══╦═══╦═══╗░░░░░||  ")
+    print(r"  ||░░░░░║║░║║╔╗╔╗║║╚╗║║░░░░║╔══╣╔═╗║╔═╗║╔══╝░░░░░||  ")
+    print(r"  ||░░░░░║║░║╠╝║║╚╣╔╗╚╝║░░░░║╚══╣╚═╝║╚═╝║╚══╗░░░░░||  ")
+    print(r"  ||░░░░░║║░║║░║║░║║╚╗║║╔══╗║╔══╣╔╗╔╣╔╗╔╣╔══╝░░░░░||  ")
+    print(r"  ||░░░░░║╚═╝║░║║░║║░║║║╚══╝║║░░║║║╚╣║║╚╣╚══╗░░░░░||  ")
+    print(r"  ||░░░░░╚═══╝░╚╝░╚╝░╚═╝░░░░╚╝░░╚╝╚═╩╝╚═╩═══╝░░░░░||  ")
+    print(r"  ||░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░||  ")
+    print(r"  ||░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░||  ")
+    print(r"  ██==============================================██  ")
+    print("\n          >> PRESIONA ENTER PARA INGRESAR <<          ")
+
+
+## Detección de tecla Enter según el Sistema Operativo
+if os.name == "nt":
+    import msvcrt
+
+    def esperar_con_deteccion(segundos):
+        """Revisa cada 0.05 s si se presionó Enter en Windows."""
+        pasos = int(segundos / 0.05)
+        for _ in range(pasos):
+            if msvcrt.kbhit():
+                tecla = msvcrt.getch()
+                if tecla in (b"\r", b"\n"):
+                    return True
+            time.sleep(0.05)
+        return False
+else:
+    import sys
+    import select
+
+    def esperar_con_deteccion(segundos):
+        """Revisa si se presionó Enter en macOS / Linux (UNIX)."""
+        rlist, _, _ = select.select([sys.stdin], [], [], segundos)
+        if rlist:
+            sys.stdin.readline()
+            return True
+        return False
+
+
+def logo_UTN_animado():
+    while True:
+        # 1. Mostrar logo araña
+        limpiar_pantalla()
+        Logo_UTN_arania()
+        if esperar_con_deteccion(1.0):
+            break
+
+        # 2. Mostrar siglas UTN FRRe
+        limpiar_pantalla()
+        Logo_UTN_nombre()
+        if esperar_con_deteccion(1.0):
+            break
+
+    limpiar_pantalla()
+    print(r"<< Iniciando programa... >>")
+    time.sleep(1)
+
+
+if __name__ == "__main__":
+    logo_UTN_animado()
+
+==================== src\memoria.py ====================
+
+# ==============================================================================
+# MÓDULO: src/memoria.py
+# DESCRIPCIÓN:
+#   Implementa la administración de Memoria Central bajo esquema de particiones
+#   variables (MVT) con política de asignación Best-Fit, liberación contigua y
+#   construcción de la tabla de particiones y fragmentación.
+#
+# VARIABLES GLOBALES TOCADAS:
+#   - memoria_central (importada de src.estado; leída y modificada celda a celda).
+#   - PROEST_lisus (importada de src.estado; solo lectura para evaluar
+#     fragmentación externa en generar_tabla_particiones).
+#   - TAM_SO, TAM_TOTAL_MC, MEM_LIBRE (importadas de src.config; solo lectura).
+#
+# VARIABLES LOCALES CREADAS:
+#   - En cargar_en_memoria / liberar_memoria: dir_inicio, tam, proc_id, i.
+#   - En asignar_bestfit: tam, proc_id, dir_tentativa, menor_hueco, i,
+#     inicio_hueco, tam_hueco.
+#   - En generar_tabla_particiones: tabla, i, part_id, hay_suspendidos,
+#     contenido_actual, inicio, tam_particion, proc_asignado, fragmentacion.
+#
+# OTROS BLOQUES O FUNCIONES USADAS (EXTERNAS / INTERNAS):
+#   - Auxiliar interna del bloque: cargar_en_memoria() (invocada por
+#     asignar_bestfit).
+# ==============================================================================
+
+from src.config import TAM_SO, TAM_TOTAL_MC, MEM_LIBRE
+from src.estado import memoria_central, PROEST_lisus
+
+
+def cargar_en_memoria(dir_inicio, tam, proc_id):
+    """Asigna el identificador del proceso en 'tam' posiciones consecutivas desde 'dir_inicio'."""
+    for i in range(dir_inicio, dir_inicio + tam):
+        memoria_central[i] = proc_id
+
+
+def liberar_memoria(dir_inicio, tam):
+    """Libera las posiciones ocupadas devolviéndolas al estado MEM_LIBRE (~)."""
+    if dir_inicio != -1:
+        for i in range(dir_inicio, dir_inicio + tam):
+            memoria_central[i] = MEM_LIBRE
+
+
+def asignar_bestfit(tam, proc_id):
+    """Busca el hueco libre más pequeño donde quepa 'tam' (Best-Fit).
+    Retorna la dirección inicial asignada o -1 si no hay espacio continuo suficiente.
+    """
+    dir_tentativa = -1
+    menor_hueco = float("inf")
+    i = TAM_SO
+
+    while i < TAM_TOTAL_MC:
+        if memoria_central[i] == MEM_LIBRE:
+            inicio_hueco = i
+            while i < TAM_TOTAL_MC and memoria_central[i] == MEM_LIBRE:
+                i += 1
+            tam_hueco = i - inicio_hueco
+
+            if tam_hueco >= tam and tam_hueco < menor_hueco:
+                menor_hueco = tam_hueco
+                dir_tentativa = inicio_hueco
+        else:
+            i += 1
+
+    if dir_tentativa != -1:
+        cargar_en_memoria(dir_tentativa, tam, proc_id)
+        return dir_tentativa
+
+    return -1
+
+
+def generar_tabla_particiones():
+    """Recorre la zona de usuario de la Memoria Central y arma la tabla de particiones MVT:
+    [id_particion, dir_comienzo, tam_particion, proc_asignado, fragmentacion]
+    """
+    tabla = []
+    i = TAM_SO
+    part_id = 1
+    hay_suspendidos = len(PROEST_lisus) > 0
+
+    while i < TAM_TOTAL_MC:
+        contenido_actual = memoria_central[i]
+        inicio = i
+
+        while i < TAM_TOTAL_MC and memoria_central[i] == contenido_actual:
+            i += 1
+
+        tam_particion = i - inicio
+
+        if contenido_actual == MEM_LIBRE:
+            proc_asignado = "LIBRE"
+            # En MVT, los huecos libres constituyen fragmentación externa si hay procesos esperando memoria
+            fragmentacion = tam_particion if hay_suspendidos else 0
+        else:
+            proc_asignado = contenido_actual
+            # En particiones variables (MVT) no existe fragmentación interna
+            fragmentacion = 0
+
+        tabla.append([part_id, inicio, tam_particion, proc_asignado, fragmentacion])
+        part_id += 1
+
+    return tabla
+
+==================== src\planificador.py ====================
+
+# ==============================================================================
+# MÓDULO: src/planificador.py
+# DESCRIPCIÓN:
+#   Implementa la Planificación a Corto Plazo mediante el algoritmo SRTF
+#   (Shortest Remaining Time First) apropiativo, gestionando selección de CPU,
+#   desalojos, ejecución por unidad de tiempo y registro al finalizar procesos.
+#
+# VARIABLES GLOBALES TOCADAS:
+#   - PROEST_listo, PROEST_raning, PROEST_finished, DATOS_ESTADISTICOS
+#     (importadas de src.estado; modificadas al despachar, desalojar y terminar).
+#   - IDX_ID, IDX_TA, IDX_TI, IDX_TAM, IDX_RESTANTE, IDX_DIR, IDX_FIN
+#     (importadas de src.config; solo lectura).
+#
+# VARIABLES LOCALES CREADAS:
+#   - En _buscar_indice_menor_srtf: idx_mejor, idx, actual, mejor.
+#   - En planificar_srtf: idx_mejor, candidato, en_ejecucion.
+#   - En ejecutar_unidad_cpu: proc, tiempo_fin, retorno, espera.
+#
+# OTROS BLOQUES O FUNCIONES USADAS (EXTERNAS / INTERNAS):
+#   - Importadas: liberar_memoria() (src.memoria), obtener_clock() (src.reloj).
+#   - Auxiliar interna del bloque: _buscar_indice_menor_srtf() (invocada por
+#     planificar_srtf).
+# ==============================================================================
+
+from src.config import IDX_ID, IDX_TA, IDX_TI, IDX_TAM, IDX_RESTANTE, IDX_DIR, IDX_FIN
+from src.estado import PROEST_listo, PROEST_raning, PROEST_finished, DATOS_ESTADISTICOS
+from src.memoria import liberar_memoria
+from src.reloj import obtener_clock
+
+
+def _buscar_indice_menor_srtf():
+    """Retorna el índice en PROEST_listo del proceso con menor tiempo restante.
+    Criterio de desempate: menor tiempo de arribo (proc_ta).
+    """
+    idx_mejor = 0
+    for idx in range(1, len(PROEST_listo)):
+        actual = PROEST_listo[idx]
+        mejor = PROEST_listo[idx_mejor]
+        if actual[IDX_RESTANTE] < mejor[IDX_RESTANTE]:
+            idx_mejor = idx
+        elif actual[IDX_RESTANTE] == mejor[IDX_RESTANTE] and actual[IDX_TA] < mejor[IDX_TA]:
+            idx_mejor = idx
+    return idx_mejor
+
+
+def planificar_srtf():
+    """Asigna la CPU al proceso más corto o realiza el desalojo si corresponde."""
+    if not PROEST_listo:
+        return
+
+    idx_mejor = _buscar_indice_menor_srtf()
+    candidato = PROEST_listo[idx_mejor]
+
+    if not PROEST_raning:
+        PROEST_raning.append(PROEST_listo.pop(idx_mejor))
+        print(f"[CPU] Proceso '{candidato[IDX_ID]}' ingresa a EJECUCIÓN (Restante: {candidato[IDX_RESTANTE]} ut).")
+    else:
+        en_ejecucion = PROEST_raning[0]
+        if candidato[IDX_RESTANTE] < en_ejecucion[IDX_RESTANTE]:
+            print(
+                f"[DESALOJO] Proceso '{candidato[IDX_ID]}' ({candidato[IDX_RESTANTE]} ut) desaloja a "
+                f"'{en_ejecucion[IDX_ID]}' ({en_ejecucion[IDX_RESTANTE]} ut)."
+            )
+            PROEST_listo.append(PROEST_raning.pop(0))
+            # Como se agregó un elemento al final, volvemos a buscar el mejor para extraerlo limpio
+            idx_mejor = _buscar_indice_menor_srtf()
+            PROEST_raning.append(PROEST_listo.pop(idx_mejor))
+
+
+def ejecutar_unidad_cpu():
+    """Ejecuta 1 unidad de tiempo del proceso en CPU.
+    Retorna True si el proceso finalizó en este ciclo, False en caso contrario.
+    """
+    if not PROEST_raning:
+        return False
+
+    proc = PROEST_raning[0]
+    proc[IDX_RESTANTE] -= 1
+
+    if proc[IDX_RESTANTE] == 0:
+        tiempo_fin = obtener_clock() + 1
+        proc[IDX_FIN] = tiempo_fin
+        retorno = tiempo_fin - proc[IDX_TA]
+        espera = retorno - proc[IDX_TI]
+
+        DATOS_ESTADISTICOS.append(
+            [proc[IDX_ID], proc[IDX_TA], proc[IDX_TI], proc[IDX_TAM], retorno, espera]
+        )
+
+        liberar_memoria(proc[IDX_DIR], proc[IDX_TAM])
+        PROEST_finished.append(PROEST_raning.pop(0))
+        print(f"[EVENTO] Proceso '{proc[IDX_ID]}' FINALIZÓ en t={tiempo_fin} y liberó {proc[IDX_TAM]}K.")
+        return True
+
+    return False
+
+==================== src\reloj.py ====================
+
+# ==============================================================================
+# MÓDULO: src/reloj.py
+# DESCRIPCIÓN:
+#   Encapsula y gobierna exclusivamente la variable temporal CLOCK del sistema.
+#   Ningún otro módulo puede modificar directamente el reloj.
+#
+# VARIABLES GLOBALES TOCADAS:
+#   - CLOCK (definida en este módulo; modificada por reset_clock y clocking;
+#     leída por obtener_clock).
+#
+# VARIABLES LOCALES CREADAS:
+#   - unidades (parámetro de clocking).
+#
+# OTROS BLOQUES O FUNCIONES USADAS (EXTERNAS / INTERNAS):
+#   - Ninguna (módulo autocontenido).
+# ==============================================================================
+
+CLOCK = 0
+
+
+def reset_clock():
+    """Pone la variable global CLOCK en cero."""
+    global CLOCK
+    CLOCK = 0
+
+
+def clocking(unidades=1):
+    """Avanza el CLOCK una cantidad entera de unidades de tiempo."""
+    global CLOCK
+    if unidades > 0:
+        CLOCK += unidades
+
+
+def obtener_clock():
+    """Devuelve el valor actual del CLOCK."""
+    return CLOCK
+
+==================== src\salida.py ====================
+
+# ==============================================================================
+# MÓDULO: src/salida.py
+# DESCRIPCIÓN:
+#   Administra toda la presentación por consola en cada evento clave del
+#   simulador: resumen de totales de memoria y estados, estado del procesador,
+#   tabla de particiones MVT, colas de planificación, mapa visual alineado de
+#   Memoria Central (indicando fragmentación con '*' cuando hay procesos en
+#   Listos/Suspendidos), condiciones del sistema y pausas de control.
+#
+# VARIABLES GLOBALES TOCADAS:
+#   - memoria_central, PROEST_nuevo, PROEST_listo, PROEST_lisus, PROEST_raning,
+#     PROEST_finished (importadas de src.estado; solo lectura).
+#   - TAM_SO, TAM_USUARIO, MEM_LIBRE, MAX_PROCESOS_ACTIVOS, IDX_ID, IDX_TA,
+#     IDX_RESTANTE, IDX_TAM (importadas de src.config; solo lectura).
+#
+# VARIABLES LOCALES CREADAS:
+#   - En imprimir_mapa_mc: simbolos_mapa, siguiente_letra, hay_suspendidos,
+#     simbolo_libre, etiqueta_libre, celda, referencias, pid, letra, i,
+#     fila_visual.
+#   - En mostrar_estado_sistema: motivo_evento, mem_libre_total,
+#     mem_ocupada_usuario, activos_total, total_cargados, p, part,
+#     listos_str, lisus_str, nuevos_str, fin_str.
+#
+# OTROS BLOQUES O FUNCIONES USADAS (EXTERNAS / INTERNAS):
+#   - Importadas: os.system, generar_tabla_particiones() (src.memoria),
+#     contar_procesos_activos() (src.estado), obtener_clock() (src.reloj).
+#   - Auxiliar interna del bloque: imprimir_mapa_mc().
+# ==============================================================================
+
+import os
+from src.config import (
+    TAM_SO,
+    TAM_USUARIO,
+    MEM_LIBRE,
+    MAX_PROCESOS_ACTIVOS,
+    IDX_ID,
+    IDX_TA,
+    IDX_RESTANTE,
+    IDX_TAM,
+)
+from src.estado import (
+    memoria_central,
+    PROEST_nuevo,
+    PROEST_listo,
+    PROEST_lisus,
+    PROEST_raning,
+    PROEST_finished,
+    contar_procesos_activos,
+)
+from src.memoria import generar_tabla_particiones
+from src.reloj import obtener_clock
+
+
+def limpiar_pantalla():
+    """Limpia la consola según el sistema operativo."""
+    os.system("cls" if os.name == "nt" else "clear")
+
+
+def mostrar_condiciones_sistema():
+    """Muestra las condiciones del archivo CSV, columnas, tipos de datos y reglas del sistema."""
+    limpiar_pantalla()
+    print("========================================================================")
+    print("         CONDICIONES DE ENTRADA Y RESTRICCIONES DEL SIMULADOR           ")
+    print("========================================================================")
+    print("\n1) CONDICIONES DEL ARCHIVO DE ENTRADA:")
+    print("   * Ubicación y formato:  Archivo CSV en 'data/procesos.csv' (separado por comas).")
+    print("   * Encabezado obligatorio: Debe incluir exactamente los nombres de columnas en la fila 1.")
+    print("   * Límite de carga:      Máximo 10 procesos válidos (los excedentes se descartan).")
+
+    print("\n2) CONDICIONES DE COLUMNAS Y TIPOS DE DATOS:")
+    print("   * proc_id  -> Texto / Identificador único no vacío (ej: P1, P2, A).")
+    print("   * proc_ta  -> Entero >= 0  (Tiempo de arribo en unidades de tiempo).")
+    print("   * proc_ti  -> Entero > 0   (Tiempo de irrupción / ráfaga de CPU).")
+    print("   * proc_tam -> Entero 1..450 (Tamaño del proceso en K; no puede superar 450K).")
+
+    print("\n3) REGLAS DE MEMORIA Y PLANIFICACIÓN:")
+    print("   * Memoria Central:      550K totales (100K Sistema Operativo + 450K Usuario).")
+    print("   * Gestión de Memoria:   Particiones Variables (MVT) con Best-Fit (sin compactación).")
+    print("   * Planificación CPU:    SRTF (Shortest Remaining Time First - Apropiativo).")
+    print("   * Multiprogramación:    Máximo 5 procesos activos (Ejecución + Listos + Listos/Susp).")
+    print("========================================================================")
+
+
+def imprimir_mapa_mc():
+    """Muestra la Memoria Central (550K) en filas de 25 celdas perfectamente alineadas."""
+    simbolos_mapa = {}
+    siguiente_letra = ord("A")
+    hay_suspendidos = len(PROEST_lisus) > 0
+    simbolo_libre = "*" if hay_suspendidos else "~"
+    etiqueta_libre = "Fragmentación: *" if hay_suspendidos else "Libre: ~"
+
+    for celda in memoria_central:
+        if celda not in ("#", "~") and celda not in simbolos_mapa:
+            simbolos_mapa[celda] = chr(siguiente_letra)
+            siguiente_letra += 1
+
+    print("\n--- MAPA VISUAL DE MEMORIA CENTRAL (550K) ---")
+    referencias = ["SO: #", etiqueta_libre] + [
+        f"{pid}: {letra}" for pid, letra in simbolos_mapa.items()
+    ]
+    print(f"Referencias -> {' | '.join(referencias)}")
+
+    for i in range(0, len(memoria_central), 25):
+        fila_visual = []
+        for celda in memoria_central[i : i + 25]:
+            if celda == "#":
+                fila_visual.append("#")
+            elif celda == "~":
+                fila_visual.append(simbolo_libre)
+            else:
+                fila_visual.append(simbolos_mapa[celda])
+        print(" ".join(fila_visual))
+
+
+def mostrar_estado_sistema(motivo_evento):
+    """Presenta en pantalla el estado completo requerido por la consigna."""
+    mem_libre_total = memoria_central[TAM_SO:].count(MEM_LIBRE)
+    mem_ocupada_usuario = TAM_USUARIO - mem_libre_total
+    activos_total = contar_procesos_activos()
+    total_cargados = len(PROEST_nuevo) + activos_total + len(PROEST_finished)
+
+    print("\n" + "=" * 74)
+    print(f"INSTANTE DE TIEMPO (CLOCK): {obtener_clock()}  |  DISPARADOR: {motivo_evento}")
+    print("=" * 74)
+
+    # 0. Resumen de totales y ubicación
+    print("\n0) RESUMEN DE TOTALES Y UBICACIÓN:")
+    print(
+        f"   -> Memoria Usuario:  {mem_ocupada_usuario}K ocupados + {mem_libre_total}K libres = {TAM_USUARIO}K totales"
+    )
+    print(
+        f"   -> Activos en Sist.: {activos_total}/{MAX_PROCESOS_ACTIVOS} "
+        f"(Ejecución: {len(PROEST_raning)} | Listos: {len(PROEST_listo)} | Listos/Susp: {len(PROEST_lisus)})"
+    )
+    print(
+        f"   -> Total Procesos:   {total_cargados} "
+        f"(Nuevos: {len(PROEST_nuevo)} | Activos: {activos_total} | Terminados: {len(PROEST_finished)})"
+    )
+
+    # 1. Estado del procesador
+    print("\n1) ESTADO DEL PROCESADOR:")
+    if PROEST_raning:
+        p = PROEST_raning[0]
+        print(f"   -> En Ejecución: {p[IDX_ID]} (Tiempo restante: {p[IDX_RESTANTE]} ut | Tamaño: {p[IDX_TAM]}K)")
+    else:
+        print("   -> CPU Ociosa (ningún proceso en ejecución)")
+
+    # 2. Tabla de particiones de memoria (MVT)
+    print("\n2) TABLA DE PARTICIONES DE MEMORIA (MVT - Zona Usuario 100..549):")
+    print(f"   {'ID Part.':<10} | {'Dir. Inicio':<12} | {'Tamaño (K)':<12} | {'Proceso Asig.':<15} | {'Fragmentación':<14}")
+    print("   " + "-" * 71)
+    for part in generar_tabla_particiones():
+        print(f"   {part[0]:<10} | {part[1]:<12} | {part[2]:<12} | {part[3]:<15} | {part[4]:<14}")
+
+    # 3. Estado de las colas de listos y listos/suspendidos
+    print("\n3) COLAS DE PLANIFICACIÓN Y ESTADOS:")
+    listos_str = [f"{p[IDX_ID]} (rest:{p[IDX_RESTANTE]})" for p in PROEST_listo]
+    lisus_str = [f"{p[IDX_ID]} (tam:{p[IDX_TAM]}K)" for p in PROEST_lisus]
+    nuevos_str = [f"{p[IDX_ID]} (TA:{p[IDX_TA]})" for p in PROEST_nuevo]
+    fin_str = [p[IDX_ID] for p in PROEST_finished]
+
+    print(f"   -> Cola de Nuevos (esperando):  {nuevos_str if nuevos_str else '[]'}")
+    print(f"   -> Cola de Listos:              {listos_str if listos_str else '[]'}")
+    print(f"   -> Cola de Listos/Suspendidos:  {lisus_str if lisus_str else '[]'}")
+    print(f"   -> Procesos Terminados:         {fin_str if fin_str else '[]'}")
+
+    imprimir_mapa_mc()
+    print("=" * 74)
+
+
+def pausar_simulacion():
+    """Detiene la ejecución hasta que el usuario presione ENTER (evita corridas ininterrumpidas)."""
+    input("\nPresione ENTER para continuar la simulación...")
+
+==================== src\__init__.py ====================
+
